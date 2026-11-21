@@ -10,7 +10,8 @@ import torch
 from torch.nn import Module
 from torch.nn.modules.loss import _Loss
 from torch.optim import AdamW
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, TensorDataset
+from transformers import EsmForSequenceClassification, EsmTokenizer
 
 from modelname.dataset import MockDataset, mock_batch_collate_fn
 from modelname.evaluation import MockLoss
@@ -117,40 +118,81 @@ class BaseTrainer:
 
     def train(self, current_fold: int = 0) -> Module:
         """Train model."""
-        tr_dataset = DATASETS[self.dataset](
-            mode="train",
-            n_folds=self.n_folds,
-            current_fold=current_fold,
-            random_seed=self.random_seed,
-            device=self.device,
-        )
-        val_dataset = DATASETS[self.dataset](
-            mode="validation",
-            n_folds=self.n_folds,
-            current_fold=current_fold,
-            random_seed=self.random_seed,
-            device=self.device,
-        )
-        tr_dataloader = DataLoader(
-            tr_dataset,
-            batch_size=self.batch_size,
-            collate_fn=mock_batch_collate_fn,
-        )
-        val_dataloader = DataLoader(
-            val_dataset,
-            batch_size=self.batch_size,
-            collate_fn=mock_batch_collate_fn,
-        )
-        model = MockModel(
-            in_features=3,
-            out_features=1,
-            batch_size=self.batch_size,
-            layer_sizes=self.layer_sizes,
-        ).to(self.device)
+        # tr_dataset = DATASETS[self.dataset](
+        #     mode="train",
+        #     n_folds=self.n_folds,
+        #     current_fold=current_fold,
+        #     random_seed=self.random_seed,
+        #     device=self.device,
+        # )
+        # val_dataset = DATASETS[self.dataset](
+        #     mode="validation",
+        #     n_folds=self.n_folds,
+        #     current_fold=current_fold,
+        #     random_seed=self.random_seed,
+        #     device=self.device,
+        # )
+        # tr_dataloader = DataLoader(
+        #     tr_dataset,
+        #     batch_size=self.batch_size,
+        #     collate_fn=mock_batch_collate_fn,
+        # )
+        # val_dataloader = DataLoader(
+        #     val_dataset,
+        #     batch_size=self.batch_size,
+        #     collate_fn=mock_batch_collate_fn,
+        # )
+
+        # Load pre-trained ESM2 model and tokenizer
+        model_name = "facebook/esm2_t30_150M_UR50D"
+        tokenizer = EsmTokenizer.from_pretrained(model_name)
+        model = EsmForSequenceClassification.from_pretrained(
+            model_name, num_labels=2
+        )  # .to(self.device)
         optimizer = AdamW(
             model.parameters(), lr=self.learning_rate, weight_decay=self.weight_decay
         )
         early_stopping = EarlyStopping(self.patience)
+
+        # Limit training samples for the sake of training time
+        X_train_seq, X_val_seq, y_train_seq, y_val_seq = (
+            X_train_seq[:2000],
+            X_val_seq,
+            y_train[:2000],
+            y_val,
+        )
+
+        # Tokenize input sequences for training and validation
+        train_inputs = tokenizer(
+            list(X_train_seq),
+            return_tensors="pt",
+            padding=True,
+            truncation=True,
+            max_length=1000,
+        )
+        val_inputs = tokenizer(
+            list(X_val_seq),
+            return_tensors="pt",
+            padding=True,
+            truncation=True,
+            max_length=1000,
+        )
+
+        # Convert labels to tensors
+        train_labels = torch.tensor(y_train_seq, dtype=torch.long)
+        val_labels = torch.tensor(y_val_seq, dtype=torch.long)
+
+        # Create DataLoader for batching
+        train_data = TensorDataset(
+            train_inputs["input_ids"], train_inputs["attention_mask"], train_labels
+        )
+        val_data = TensorDataset(
+            val_inputs["input_ids"], val_inputs["attention_mask"], val_labels
+        )
+
+        tr_dataloader = DataLoader(train_data, batch_size=2, shuffle=True)
+        val_dataloader = DataLoader(val_data, batch_size=2, shuffle=False)
+
         best_loss = 99999999999999999999999.0
         for epoch in range(self.n_epochs):
             tr_losses = []
