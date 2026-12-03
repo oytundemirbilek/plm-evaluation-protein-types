@@ -7,15 +7,16 @@ import os
 
 import numpy as np
 import torch
+from sklearn.metrics import accuracy_score, f1_score
 from torch.nn import Module
 from torch.nn.modules.loss import _Loss
 from torch.optim import AdamW
 from torch.utils.data import DataLoader, TensorDataset
+from tqdm import tqdm
 from transformers import EsmForSequenceClassification, EsmTokenizer
 
-from modelname.dataset import MockDataset, mock_batch_collate_fn
+from modelname.dataset import DeepLocDataset
 from modelname.evaluation import MockLoss
-from modelname.model import MockModel
 from modelname.utils import EarlyStopping
 
 # We used 35813 (part of the Fibonacci Sequence) as the seed when we conducted experiments
@@ -32,10 +33,7 @@ if torch.cuda.is_available():
 
 FILE_PATH = os.path.dirname(__file__)
 
-DATASETS = {
-    "mock_dataset": MockDataset,
-    "another_mock_dataset": MockDataset,
-}
+DATASETS = {"deeploc": DeepLocDataset}
 
 
 class BaseTrainer:
@@ -45,7 +43,6 @@ class BaseTrainer:
         self,
         # Data related:
         dataset: str,
-        timepoint: str | None,
         # Training related:
         n_epochs: int,
         learning_rate: float,
@@ -55,8 +52,7 @@ class BaseTrainer:
         patience: int | None = None,
         # Model related:
         n_folds: int = 5,
-        layer_sizes: tuple[int, ...] = (8, 16),
-        loss_weight: float = 1.0,
+        pretrained_model: str = "facebook/esm2_t30_150M_UR50D",
         loss_name: str = "mock_loss",
         model_name: str = "default_model_name",
         random_seed: int = 0,
@@ -66,10 +62,9 @@ class BaseTrainer:
         torch.manual_seed(random_seed)
         self.device = device
         if device is None:
-            self.device = "cuda" if torch.cuda.is_available() else "cpu"
+            self.device = "cuda:2" if torch.cuda.is_available() else "cpu"
         self.random_seed = random_seed
         self.dataset = dataset
-        self.timepoint = timepoint
         self.n_epochs = n_epochs
         self.n_folds = n_folds
         self.batch_size = batch_size
@@ -77,9 +72,8 @@ class BaseTrainer:
         self.weight_decay = weight_decay
         self.patience = patience
         self.validation_period = validation_period
-        self.loss_weight = loss_weight
         self.loss_name = loss_name
-        self.layer_sizes = layer_sizes
+        self.pretrained_model = pretrained_model
         self.model_name = model_name
         self.model_save_path = os.path.join(FILE_PATH, "..", "models", model_name)
         if not os.path.exists(self.model_save_path):
@@ -107,80 +101,97 @@ class BaseTrainer:
     def validate(self, model: Module, val_dataloader: DataLoader) -> float:
         """Run validation loop."""
         model.eval()
-        val_losses = []
-        for input_data, target_label in val_dataloader:
-            prediction = model(input_data)
-            val_loss = self.loss_fn(prediction, target_label)
-            val_losses.append(val_loss)
+        val_losses: list = []
+        preds_list: list = []
+        labels_list: list = []
+        for batch in tqdm(val_dataloader):
+            input_ids, attention_mask, labels = [b.to(self.device) for b in batch]
+
+            outputs = model(
+                input_ids=input_ids, attention_mask=attention_mask, labels=labels
+            )
+            val_loss = outputs.loss
+            val_losses.append(val_loss.detach())
+
+            # Get predictions
+            preds = torch.argmax(outputs.logits, dim=1)
+            preds_list.extend(preds.cpu().detach().tolist())
+            labels_list.extend(labels.cpu().detach().tolist())
+
+        all_preds = np.array(preds_list)
+        all_labels = np.array(labels_list)
+        val_accuracy = accuracy_score(all_labels, all_preds)
+        val_f1_w = f1_score(all_labels, all_preds, average="weighted")
+        val_f1 = f1_score(all_labels, all_preds, average="macro")
+        print(
+            f"Validation Accuracy: {val_accuracy:.4f}, F1 Score (weighted): {val_f1_w:.4f}, "
+            + f"F1 Score (macro): {val_f1:.4f}, Validation Loss: {torch.stack(val_losses).mean().item():.4f}"
+        )
 
         model.train()
         return torch.stack(val_losses).mean().item()
 
     def train(self, current_fold: int = 0) -> Module:
         """Train model."""
-        # tr_dataset = DATASETS[self.dataset](
-        #     mode="train",
-        #     n_folds=self.n_folds,
-        #     current_fold=current_fold,
-        #     random_seed=self.random_seed,
-        #     device=self.device,
-        # )
-        # val_dataset = DATASETS[self.dataset](
-        #     mode="validation",
-        #     n_folds=self.n_folds,
-        #     current_fold=current_fold,
-        #     random_seed=self.random_seed,
-        #     device=self.device,
-        # )
-        # tr_dataloader = DataLoader(
-        #     tr_dataset,
-        #     batch_size=self.batch_size,
-        #     collate_fn=mock_batch_collate_fn,
-        # )
-        # val_dataloader = DataLoader(
-        #     val_dataset,
-        #     batch_size=self.batch_size,
-        #     collate_fn=mock_batch_collate_fn,
-        # )
+        tr_dataset = DATASETS[self.dataset](
+            path_to_data="./datasets/Swissprot_Membrane_Types_Train_Validation_dataset.csv",
+            mode="train",
+            test_fold=current_fold + 1,
+            current_fold=current_fold,
+            random_seed=self.random_seed,
+            device=self.device,
+            in_memory=True,  # Load all data into memory for faster training
+        )
+        val_dataset = DATASETS[self.dataset](
+            path_to_data="./datasets/Swissprot_Membrane_Types_Train_Validation_dataset.csv",
+            mode="validation",
+            test_fold=current_fold + 1,
+            current_fold=current_fold,
+            random_seed=self.random_seed,
+            device=self.device,
+            in_memory=True,  # Load all data into memory for faster training
+        )
+        tr_dataloader = DataLoader(
+            tr_dataset,
+            batch_size=self.batch_size,
+            # collate_fn=mock_batch_collate_fn,
+        )
+        val_dataloader = DataLoader(
+            val_dataset,
+            batch_size=self.batch_size,
+            # collate_fn=mock_batch_collate_fn,
+        )
 
         # Load pre-trained ESM2 model and tokenizer
-        model_name = "facebook/esm2_t30_150M_UR50D"
-        tokenizer = EsmTokenizer.from_pretrained(model_name)
+        tokenizer = EsmTokenizer.from_pretrained(self.pretrained_model)
         model = EsmForSequenceClassification.from_pretrained(
-            model_name, num_labels=2
-        )  # .to(self.device)
+            self.pretrained_model, num_labels=2
+        )
+        model.to(self.device)  # type: ignore[arg-type]
         optimizer = AdamW(
             model.parameters(), lr=self.learning_rate, weight_decay=self.weight_decay
         )
         early_stopping = EarlyStopping(self.patience)
 
-        # Limit training samples for the sake of training time
-        X_train_seq, X_val_seq, y_train_seq, y_val_seq = (
-            X_train_seq[:2000],
-            X_val_seq,
-            y_train[:2000],
-            y_val,
-        )
-
         # Tokenize input sequences for training and validation
         train_inputs = tokenizer(
-            list(X_train_seq),
+            tr_dataset.loaded_samples.tolist(),
             return_tensors="pt",
             padding=True,
             truncation=True,
-            max_length=1000,
+            max_length=512,
         )
         val_inputs = tokenizer(
-            list(X_val_seq),
+            val_dataset.loaded_samples.tolist(),
             return_tensors="pt",
             padding=True,
             truncation=True,
-            max_length=1000,
+            max_length=512,
         )
 
         # Convert labels to tensors
-        train_labels = torch.tensor(y_train_seq, dtype=torch.long)
-        val_labels = torch.tensor(y_val_seq, dtype=torch.long)
+        train_labels = torch.tensor(tr_dataset.samples_labels, dtype=torch.long)
+        val_labels = torch.tensor(val_dataset.samples_labels, dtype=torch.long)
 
         # Create DataLoader for batching
         train_data = TensorDataset(
@@ -190,26 +201,39 @@ class BaseTrainer:
             val_inputs["input_ids"], val_inputs["attention_mask"], val_labels
         )
 
-        tr_dataloader = DataLoader(train_data, batch_size=2, shuffle=True)
-        val_dataloader = DataLoader(val_data, batch_size=2, shuffle=False)
+        tr_dataloader = DataLoader(train_data, batch_size=self.batch_size, shuffle=True)
+        val_dataloader = DataLoader(val_data, batch_size=self.batch_size, shuffle=False)
 
         best_loss = 99999999999999999999999.0
         for epoch in range(self.n_epochs):
             tr_losses = []
-            for input_data, target_data in tr_dataloader:
-                pred_data = model(input_data)
-                tr_loss = self.loss_fn(pred_data, target_data)
+            val_losses = []
+            for batch in tqdm(tr_dataloader):
+                input_ids, attention_mask, labels = [b.to(self.device) for b in batch]
                 optimizer.zero_grad()
+
+                outputs = model(
+                    input_ids=input_ids, attention_mask=attention_mask, labels=labels
+                )
+                tr_loss = outputs.loss
+
                 tr_loss.backward()
                 optimizer.step()
+
                 tr_losses.append(tr_loss.detach())
+                tqdm.write(
+                    f"Epoch: {epoch + 1}/{self.n_epochs} | Batch Tr. Loss: {tr_loss.item()}"
+                )
             avg_tr_loss = torch.stack(tr_losses).mean().item()
+            print(
+                f"Epoch: {epoch + 1}/{self.n_epochs} | Avg. Tr. Loss: {avg_tr_loss:.4f}"
+            )
+
             if (epoch + 1) % self.validation_period == 0:
                 val_loss = self.validate(model, val_dataloader)
-                print(
-                    f"Epoch: {epoch + 1}/{self.n_epochs} | Tr.Loss: {avg_tr_loss} | Val.Loss: {val_loss}"
-                )
+
                 self.val_loss_per_epoch.append(val_loss)
+                val_losses.append(val_loss)
                 early_stopping.step(val_loss)
                 if early_stopping.check_patience():
                     break
@@ -226,9 +250,11 @@ class BaseTrainer:
 
 if __name__ == "__main__":
     trainer = BaseTrainer(
-        dataset="mock_dataset",
-        timepoint=None,
-        n_epochs=100,
-        learning_rate=0.01,
+        dataset="deeploc",
+        n_epochs=10,
+        learning_rate=5e-5,
+        batch_size=32,
+        model_name="esm2_t30_150M_UR50D",
+        validation_period=1,
     )
     trainer.train()

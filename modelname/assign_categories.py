@@ -7,7 +7,9 @@ import pandas as pd
 from SPARQLWrapper import CSV, SPARQLWrapper
 
 
-def assign_categories_with_go_terms(protein_ids: list[str]) -> pd.DataFrame:
+def assign_categories_with_go_terms(
+    protein_ids: list[str], parent_go_term: str = "GO_0003674"
+) -> pd.DataFrame:
     """Assign GO terms to a list of protein IDs using the UniProt SPARQL endpoint."""
     values = " ".join(f"uniprotkb:{pid}" for pid in protein_ids)
     sparql_query = f"""
@@ -22,14 +24,14 @@ def assign_categories_with_go_terms(protein_ids: list[str]) -> pd.DataFrame:
         VALUES ?protein {{ {values} }}
         ?protein up:classifiedWith ?protein_go_term .
         ?protein_go_term rdfs:subClassOf* ?go_term .
-        FILTER (isIRI(?go_term) && ?go_term != obo:GO_0003674)
+        FILTER (isIRI(?go_term) && ?go_term != obo:{parent_go_term})
 
-        ?go_term rdfs:subClassOf obo:GO_0003674 .
+        ?go_term rdfs:subClassOf obo:{parent_go_term} .
         ?go_term rdfs:label ?go_label .
         FILTER NOT EXISTS {{
             ?go_term rdfs:subClassOf ?intermediate_term .
-            ?intermediate_term rdfs:subClassOf obo:GO_0003674 .
-            FILTER (?intermediate_term != ?go_term && ?intermediate_term != obo:GO_0003674)
+            ?intermediate_term rdfs:subClassOf obo:{parent_go_term} .
+            FILTER (?intermediate_term != ?go_term && ?intermediate_term != obo:{parent_go_term})
         }}
         BIND(REPLACE(STR(?go_term), "^.*/GO_", "GO:") AS ?go_id)
         BIND(STRAFTER(STR(?protein), "http://purl.uniprot.org/uniprot/") AS ?accession)
@@ -51,6 +53,9 @@ def assign_categories_with_go_terms(protein_ids: list[str]) -> pd.DataFrame:
     return df
 
 
+# GO_TERM= "GO_0003674"  # Molecular Function
+# GO_TERM = "GO_0008150"  # Biological Process
+GO_TERM = "GO_0005575"  # Cellular Component
 df_chunks = []
 for chunk in pd.read_csv(
     "./datasets/Swissprot_Membrane_Types_Train_Validation_dataset.csv",
@@ -58,9 +63,11 @@ for chunk in pd.read_csv(
     chunksize=200,
 ):
     protein_ids = chunk["ACC"].tolist()
-    category_chunk = assign_categories_with_go_terms(protein_ids=protein_ids)
+    category_chunk = assign_categories_with_go_terms(
+        protein_ids=protein_ids, parent_go_term=GO_TERM
+    )
     df_chunks.append(category_chunk)
     time.sleep(3)
 
 categorydf = pd.concat(df_chunks, ignore_index=True)
-categorydf.to_csv("./categorydf.csv", index=False)
+categorydf.to_csv("./cellular_component_categorydf.csv", index=False)
