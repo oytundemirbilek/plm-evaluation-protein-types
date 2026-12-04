@@ -1,4 +1,4 @@
-""""""
+"""Module to assign GO terms to a list of protein IDs using the UniProt SPARQL endpoint."""
 
 import io
 import time
@@ -53,9 +53,9 @@ def assign_categories_with_go_terms(
     return df
 
 
-# GO_TERM= "GO_0003674"  # Molecular Function
+GO_TERM = "GO_0003674"  # Molecular Function
 # GO_TERM = "GO_0008150"  # Biological Process
-GO_TERM = "GO_0005575"  # Cellular Component
+# GO_TERM = "GO_0005575"  # Cellular Component
 df_chunks = []
 for chunk in pd.read_csv(
     "./datasets/Swissprot_Membrane_Types_Train_Validation_dataset.csv",

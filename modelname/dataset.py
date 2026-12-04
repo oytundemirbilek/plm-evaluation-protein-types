@@ -8,16 +8,31 @@ import numpy as np
 import pandas as pd
 import torch
 from torch import Tensor
+from torch.nn import Module
 from torch.utils.data import Dataset
-from torch.utils.data.dataloader import default_collate
 
 ROOT_PATH = os.path.dirname(__file__)
 DATA_PATH = os.path.join(ROOT_PATH, "..", "datasets")
 
 
-def mock_batch_collate_fn(batch_data: list[Tensor]) -> Tensor:
+def batch_collate_tokenize(
+    batch: list[Tensor], tokenizer: Module, max_length: int
+) -> tuple[Tensor, Tensor, Tensor, list[str]]:
     """Definition of how the batched data will be treated."""
-    return default_collate(batch_data)
+    sample_ids, sample_data, labels = zip(*batch, strict=True)
+    inputs = tokenizer(
+        sample_data,
+        return_tensors="pt",
+        padding=True,
+        truncation=True,
+        max_length=max_length,
+    )
+    return (
+        inputs["input_ids"],
+        inputs["attention_mask"],
+        torch.stack(labels),
+        list(sample_ids),
+    )
 
 
 class DeepLocDataset(Dataset):
@@ -64,6 +79,7 @@ class DeepLocDataset(Dataset):
         self.device = device
         self.random_seed = random_seed
         self.n_samples_total = self.get_number_of_samples()
+        self.samples_ids = self.get_uniprot_accession()
 
         if mode != "inference" and in_memory:
             self.samples_labels = self.get_labels()
@@ -81,16 +97,19 @@ class DeepLocDataset(Dataset):
             if self.in_memory:
                 self.samples_labels = self.samples_labels[self.selected_indices]
                 self.loaded_samples = self.loaded_samples[self.selected_indices]
+                self.samples_ids = self.samples_ids[self.selected_indices]
         elif mode == "validation":
             self.selected_indices = self.val_indices
             if self.in_memory:
                 self.samples_labels = self.samples_labels[self.selected_indices]
                 self.loaded_samples = self.loaded_samples[self.selected_indices]
+                self.samples_ids = self.samples_ids[self.selected_indices]
         elif mode == "test":
             self.selected_indices = self.test_indices
             if self.in_memory:
                 self.samples_labels = self.samples_labels[self.selected_indices]
                 self.loaded_samples = self.loaded_samples[self.selected_indices]
+                self.samples_ids = self.samples_ids[self.selected_indices]
         elif mode != "inference":
             raise ValueError(
                 "mode should be 'train', 'validation', 'test', or 'inference'"
@@ -100,8 +119,9 @@ class DeepLocDataset(Dataset):
         else:
             self.n_samples_in_split = len(self.selected_indices)
 
-    def __getitem__(self, index: int) -> tuple[list[str], Tensor | None]:
+    def __getitem__(self, index: int) -> tuple[str, list[str], Tensor | None]:
         """Get one sample."""
+        sample_id = self.samples_ids[index]
         if self.in_memory:
             label = (
                 None
@@ -114,7 +134,7 @@ class DeepLocDataset(Dataset):
             sample_data = self.loaded_samples[index]
         else:
             sample_data, label = self.get_sample_data(index)
-        return sample_data, label
+        return sample_id, sample_data, label
 
     def __len__(self) -> int:
         """Get length of dataset."""
@@ -139,6 +159,17 @@ class DeepLocDataset(Dataset):
         """
         return pd.read_csv(self.path_to_data)["Soluble"].to_numpy()
 
+    def get_uniprot_accession(self) -> np.ndarray:
+        """Read and store Uniprot Accession IDs in a numpy array.
+
+        Returns
+        -------
+        ids: numpy ndarray
+            An array stores the Uniprot Accession IDs for each sample.
+        """
+        return pd.read_csv(self.path_to_data)["ACC"].to_numpy()
+
+    # Currently unused.
     @staticmethod
     def encode_sequence(sequence: str) -> np.ndarray:
         """Encode a protein sequence into a numerical representation.
