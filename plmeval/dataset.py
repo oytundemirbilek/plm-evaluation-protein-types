@@ -295,7 +295,8 @@ if __name__ == "__main__":
     print(dataset)
 
     dataloader = DataLoader(dataset, batch_size=10)
-    sequence, label = next(iter(dataloader))
+    acc_id, sequence, label = next(iter(dataloader))
+    print(acc_id)
     print(sequence)
     print(label)
     print(f"Sequence shape: {len(sequence)}, Label shape: {label.shape}")

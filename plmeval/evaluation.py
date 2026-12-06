@@ -121,13 +121,14 @@ go_category_df = pd.read_csv("datasets/deeploc_goterms_molecular_function.csv")
 uniref_checks_df = pd.read_csv("datasets/deeploc_dataset_uniref50_check.csv")
 calculate_metrics_per_go_term(solubility_pred_df, go_category_df)
 
-# uniref_pred_df = solubility_pred_df.merge(
-#     uniref_checks_df[["ACC", "IN_UNIREF50_202602"]],
-#     how="left",
-#     left_on="ACC",
-#     right_on="ACC",
-# )
-# is_uniref_pred_df = uniref_pred_df[uniref_pred_df["IN_UNIREF50_202602"]]
-# not_uniref_pred_df = uniref_pred_df[~uniref_pred_df["IN_UNIREF50_202602"]]
-# calculate_classification_metrics(is_uniref_pred_df)
-# calculate_classification_metrics(not_uniref_pred_df)
+print("Calculating metrics for proteins in UniRef50...")
+uniref_pred_df = solubility_pred_df.merge(
+    uniref_checks_df[["ACC", "IN_UNIREF50_202602"]],
+    how="left",
+    left_on="ACC",
+    right_on="ACC",
+)
+is_uniref_pred_df = uniref_pred_df[uniref_pred_df["IN_UNIREF50_202602"]]
+not_uniref_pred_df = uniref_pred_df[~uniref_pred_df["IN_UNIREF50_202602"]]
+calculate_classification_metrics(is_uniref_pred_df)
+calculate_classification_metrics(not_uniref_pred_df)

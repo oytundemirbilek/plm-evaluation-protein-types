@@ -35,6 +35,6 @@ exists_in_uniref50_202602 = in_uniref50(swissprot_accessions, db_file)
 df["IN_UNIREF50_202602"] = exists_in_uniref50_202602
 
 df.to_csv(
-    "./datasets/Swissprot_Membrane_Types_Train_Validation_dataset_uniref_checked.csv",
+    "./datasets/deeploc_dataset_uniref50_checked.csv",
     index=False,
 )

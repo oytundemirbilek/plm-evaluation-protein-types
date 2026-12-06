@@ -58,7 +58,7 @@ GO_TERM = "GO_0003674"  # Molecular Function
 # GO_TERM = "GO_0005575"  # Cellular Component
 df_chunks = []
 for chunk in pd.read_csv(
-    "./datasets/Swissprot_Membrane_Types_Train_Validation_dataset.csv",
+    "./datasets/deeploc_dataset_uniref50_checked.csv",
     index_col=0,
     chunksize=200,
 ):
@@ -70,4 +70,4 @@ for chunk in pd.read_csv(
     time.sleep(3)
 
 categorydf = pd.concat(df_chunks, ignore_index=True)
-categorydf.to_csv("./cellular_component_categorydf.csv", index=False)
+categorydf.to_csv("./deeploc_goterms_molecular_function.csv", index=False)

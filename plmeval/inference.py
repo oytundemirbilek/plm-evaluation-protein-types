@@ -152,7 +152,7 @@ class BaseInferer:
                 "SolubleLabel": labels_list,
             }
         )
-        results_df.to_csv(os.path.join(save_path, f"fold_{current_fold}.csv"))
+        results_df.to_csv(os.path.join(save_path, f"deeploc_predictions.csv"))
 
         self.model.train()
         return torch.stack(test_losses).cpu()
@@ -192,4 +192,4 @@ if __name__ == "__main__":
         model_params=model_params,
         device="cuda:2" if torch.cuda.is_available() else "cpu",
     )
-    inferer.run(mode="inference", current_fold=0)
+    inferer.run(mode="test", current_fold=0)
