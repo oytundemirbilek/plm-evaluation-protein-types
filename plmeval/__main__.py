@@ -4,14 +4,13 @@ from __future__ import annotations
 
 from argparse import ArgumentParser, Namespace
 
-from modelname import __version__
-from modelname.experiments import Experiment
+from plmeval import __version__
 
 
 def parse_args() -> Namespace:
     """Parse command line arguments and return as dictionary."""
     parser = ArgumentParser(
-        prog="modelname",
+        prog="plmeval",
         description="Predict a target brain graph using a source brain graph.",
     )
     parser.add_argument(
@@ -99,29 +98,6 @@ def parse_args() -> Namespace:
 def main() -> None:
     """Run main function from CLI."""
     args = parse_args()
-
-    exp = Experiment(
-        dataset=args.dataset,
-        timepoint=None,
-        n_epochs=20,
-        n_folds=5,
-        validation_period=1,
-        learning_rate=0.001,
-        loss_weight=1.0,
-        model_name=args.model_name,
-        device=args.device,
-    )
-    if args.train:
-        exp.train_model()
-    if args.infer:
-        exp.run_inference(
-            mode="test",
-            load=args.load_model,
-            save_predictions=args.save_each,
-            fold=args.fold_id,
-        )
-    if args.get_table:
-        exp.get_results_table()
 
 
 if __name__ == "__main__":

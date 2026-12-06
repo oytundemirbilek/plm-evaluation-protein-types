@@ -5,10 +5,9 @@ from __future__ import annotations
 import os
 from typing import Any
 
-from modelname.dataset import MockDataset
-from modelname.inference import BaseInferer
-from modelname.model import MockModel
-from modelname.train import BaseTrainer
+from plmeval.dataset import DeepLocDataset
+from plmeval.inference import BaseInferer
+from plmeval.train import BaseTrainer
 
 DATA_PATH = os.path.join(os.path.dirname(__file__), "datasets")
 GOLD_STANDARD_PATH = os.path.join(os.path.dirname(__file__), "expected")
@@ -16,17 +15,9 @@ MODELS_PATH = os.path.join(os.path.dirname(__file__), "..", "models")
 DEVICE = "cpu"
 
 
-def test_simple_iteration() -> None:
-    """Test if the model can be iterated - cpu based."""
-    model = MockModel(5, 5, 5, (8, 16))
-    assert model is not None
-    # out = model.forward(data)
-    # assert out
-
-
 def test_dataset() -> None:
     """Test if the model can be iterated - cpu based."""
-    dataset = MockDataset()
+    dataset = DeepLocDataset()
     assert dataset is not None
     # out = model.forward(data)
     # assert out

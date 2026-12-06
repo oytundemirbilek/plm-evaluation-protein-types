@@ -3,7 +3,7 @@ requires = ["setuptools>=64", "setuptools_scm[tool]>=7"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "modelname"
+name = "plmeval"
 version = "0.0.1"
 description = ""
 keywords = [""]
@@ -83,10 +83,10 @@ lint = [
 ]
 
 [project.scripts]
-modelname = "modelname.__main__:main"
+plmeval = "plmeval.__main__:main"
 
 [tool.setuptools.packages.find]
-include = ["modelname*", "datasets*"]
+include = ["plmeval*", "datasets*"]
 namespaces = false
 
 [tool.isort]

@@ -286,7 +286,7 @@ if __name__ == "__main__":
     from torch.utils.data import DataLoader
 
     dataset = DeepLocDataset(
-        path_to_data="./datasets/Swissprot_Membrane_Types_Train_Validation_dataset.csv",
+        path_to_data="./datasets/deeploc_dataset_uniref50_check.csv",
         mode="train",
         current_fold=0,
         in_memory=True,

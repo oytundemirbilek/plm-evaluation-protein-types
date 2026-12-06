@@ -16,8 +16,8 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 from transformers import EsmForSequenceClassification, EsmTokenizer
 
-from modelname.dataset import DeepLocDataset, batch_collate_tokenize
-from modelname.utils import EarlyStopping
+from plmeval.dataset import DeepLocDataset, batch_collate_tokenize
+from plmeval.utils import EarlyStopping
 
 # We used 35813 (part of the Fibonacci Sequence) as the seed when we conducted experiments
 np.random.seed(35813)
@@ -61,7 +61,7 @@ class BaseTrainer:
         torch.manual_seed(random_seed)
         self.device = device
         if device is None:
-            self.device = "cuda:2" if torch.cuda.is_available() else "cpu"
+            self.device = "cuda" if torch.cuda.is_available() else "cpu"
         self.random_seed = random_seed
         self.dataset = dataset
         self.n_epochs = n_epochs
@@ -130,7 +130,7 @@ class BaseTrainer:
     def train(self, current_fold: int = 0) -> Module:
         """Train model."""
         tr_dataset = DATASETS[self.dataset](
-            path_to_data="./datasets/Swissprot_Membrane_Types_Train_Validation_dataset.csv",
+            path_to_data="./datasets/deeploc_dataset_uniref50_check.csv",
             mode="train",
             test_fold=current_fold + 1,
             current_fold=current_fold,
@@ -139,7 +139,7 @@ class BaseTrainer:
             in_memory=True,  # Load all data into memory for faster training
         )
         val_dataset = DATASETS[self.dataset](
-            path_to_data="./datasets/Swissprot_Membrane_Types_Train_Validation_dataset.csv",
+            path_to_data="./datasets/deeploc_dataset_uniref50_check.csv",
             mode="validation",
             test_fold=current_fold + 1,
             current_fold=current_fold,
@@ -158,37 +158,6 @@ class BaseTrainer:
             model.parameters(), lr=self.learning_rate, weight_decay=self.weight_decay
         )
         early_stopping = EarlyStopping(self.patience)
-
-        # Tokenize input sequences for training and validation
-        # train_inputs = tokenizer(
-        #     tr_dataset.loaded_samples.tolist(),
-        #     return_tensors="pt",
-        #     padding=True,
-        #     truncation=True,
-        #     max_length=self.token_length,
-        # )
-        # val_inputs = tokenizer(
-        #     val_dataset.loaded_samples.tolist(),
-        #     return_tensors="pt",
-        #     padding=True,
-        #     truncation=True,
-        #     max_length=self.token_length,
-        # )
-
-        # TODO: is there any way to avoid the duplicated dataset definition? (they are already defined above.)
-        # Create DataLoader for batching
-        # train_data = TensorDataset(
-        #     train_inputs["input_ids"],
-        #     train_inputs["attention_mask"],
-        #     train_labels,
-        #     tr_samples_ids,
-        # )
-        # val_data = TensorDataset(
-        #     val_inputs["input_ids"],
-        #     val_inputs["attention_mask"],
-        #     val_labels,
-        #     val_samples_ids,
-        # )
 
         tr_dataloader = DataLoader(
             tr_dataset,
@@ -265,11 +234,20 @@ class BaseTrainer:
 
 
 if __name__ == "__main__":
+    # NOTE 1: 1-5 epochs are usually enough for fine-tuning. More epochs likely lead to overfitting.
+    # NOTE 2: cuda:2 is used for training on the server. Change it to cuda or cpu if you are running locally.
+    # NOTE 3: token_length and batch_size together should be adjusted based on your GPU memory. Below settings
+    # approximately use ~34GB GPU memory. token_length should be selected based on the sequence length distribution of
+    # the dataset. For example, if the dataset has many sequences longer than 512, you may want to increase token_length
+    # to 1024 or 2048. However, in order to fit this length into memory, you may consider to reduce batch_size. Or you
+    # may use another model with smaller number of parameters (e.g., facebook/esm2_t6_8M_UR50D) to reduce memory usage.
     trainer = BaseTrainer(
         dataset="deeploc",
-        n_epochs=10,
+        n_epochs=5,
         learning_rate=5e-5,
         batch_size=32,
+        token_length=512,
+        pretrained_model="facebook/esm2_t30_150M_UR50D",
         model_name="esm2_t30_150M_UR50D",
         validation_period=1,
         device="cuda:2" if torch.cuda.is_available() else "cpu",

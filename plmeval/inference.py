@@ -16,7 +16,7 @@ from torch.utils.data import DataLoader
 from tqdm import tqdm
 from transformers import EsmForSequenceClassification, EsmTokenizer
 
-from modelname.dataset import DeepLocDataset, batch_collate_tokenize
+from plmeval.dataset import DeepLocDataset, batch_collate_tokenize
 
 DATASETS = {"deeploc": DeepLocDataset}
 
@@ -79,7 +79,6 @@ class BaseInferer:
             self.model = model
 
         self.dataset = dataset
-        self.metric_name = metric_name
 
     @torch.no_grad()
     def run(self, mode: str = "test", current_fold: int = 0) -> Tensor:
@@ -101,7 +100,7 @@ class BaseInferer:
         self.model.eval()
 
         test_dataset = DATASETS[self.dataset](
-            path_to_data="./datasets/Swissprot_Membrane_Types_Train_Validation_dataset.csv",
+            path_to_data="./datasets/deeploc_dataset_uniref50_check.csv",
             mode=mode,  # either 'test' or 'inference'
             test_fold=current_fold + 1,
             current_fold=current_fold,
@@ -193,4 +192,4 @@ if __name__ == "__main__":
         model_params=model_params,
         device="cuda:2" if torch.cuda.is_available() else "cpu",
     )
-    inferer.run(mode="test", current_fold=0)
+    inferer.run(mode="inference", current_fold=0)

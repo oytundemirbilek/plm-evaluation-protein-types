@@ -28,6 +28,7 @@ def in_uniref50(accessions: list[str], db: str) -> list[bool]:
     return [acc in found for acc in accessions]
 
 
+# This DB file is on the server.
 db_file = "/cta/share/users/uniprot/uniref/uniref50_2026_02/uniref50_members.db"
 exists_in_uniref50_202602 = in_uniref50(swissprot_accessions, db_file)
 
