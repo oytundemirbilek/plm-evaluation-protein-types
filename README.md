@@ -8,6 +8,6 @@ Most of the requirements are already included in pyproject.toml, but you may nee
 
 1. Run train.py to train the model on the solubility prediction task. You can specify various hyperparameters and configurations in the script.
 
-2. Run inference.py to perform inference loading the pre-trained model. You can specify the input data and other parameters in the script.
+2. Run inference.py to perform inference, loading the fine-tuned model. You can specify the input data and other parameters in the script.
 
 3. Run evaluate.py to evaluate the model's performance on the output predictions of the inference step.
